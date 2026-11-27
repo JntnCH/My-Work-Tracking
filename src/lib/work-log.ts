@@ -225,7 +225,7 @@ export function calculatePayroll(
     // Hourly calculation: rate is per hour worked
     if (net > NORMAL_HOURS_PER_DAY) {
       workingHours = NORMAL_HOURS_PER_DAY;
-      otHours = round2(net - NORMAL_HOURS_PER_DAY);
+      otHours = otMultiplier > 0 ? round2(net - NORMAL_HOURS_PER_DAY) : 0;
     } else {
       workingHours = net;
       otHours = 0;
@@ -237,7 +237,7 @@ export function calculatePayroll(
     // Daily calculation: rate is for a full 8-hour shift
     if (net > NORMAL_HOURS_PER_DAY) {
       workingHours = NORMAL_HOURS_PER_DAY;
-      otHours = round2(net - NORMAL_HOURS_PER_DAY);
+      otHours = otMultiplier > 0 ? round2(net - NORMAL_HOURS_PER_DAY) : 0;
     } else {
       workingHours = net;
       otHours = 0;
