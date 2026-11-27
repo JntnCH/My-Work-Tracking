@@ -20,6 +20,7 @@ import {
   OT_OPTIONS,
   WAGE_TYPE_OPTIONS,
   buildCSV,
+  calculatePayroll,
   formatTHB,
   formatThaiDateTime,
   fromLocalInput,
@@ -197,24 +198,43 @@ export function HistoryPanel({
     const inISO = fromLocalInput(draft.inAt);
     const outISO = fromLocalInput(draft.outAt);
     if (!inISO || !outISO) return;
+    const dailyRate = toNum(draft.dailyRate);
+    const otType = draft.otType !== "" && draft.otType !== undefined ? toNum(draft.otType) : 0;
+    const breakHours =
+      draft.breakHours !== "" && draft.breakHours !== undefined
+        ? toNum(draft.breakHours)
+        : draft.wageType === "per_job"
+          ? 0
+          : 1;
+    const travelCost = toNum(draft.travelCost);
+    const foodCost = toNum(draft.foodCost);
+    const otherIncome = toNum(draft.otherIncome);
+    const otherDeductions = toNum(draft.otherDeductions);
+    const payroll = calculatePayroll(inISO, outISO, {
+      dailyRate,
+      wageType: draft.wageType,
+      otType,
+      breakHours,
+      travelCost,
+      foodCost,
+      otherIncome,
+      otherDeductions,
+    });
+
     onUpdate(id, {
       checkInTime: inISO,
       checkOutTime: outISO,
       workType: draft.workType.trim(),
       locationName: draft.locationName.trim(),
       wageType: draft.wageType,
-      dailyRate: toNum(draft.dailyRate),
-      otType: draft.otType !== "" && draft.otType !== undefined ? toNum(draft.otType) : 0,
-      breakHours:
-        draft.breakHours !== "" && draft.breakHours !== undefined
-          ? toNum(draft.breakHours)
-          : draft.wageType === "per_job"
-            ? 0
-            : 1,
-      travelCost: toNum(draft.travelCost),
-      foodCost: toNum(draft.foodCost),
-      otherIncome: toNum(draft.otherIncome),
-      otherDeductions: toNum(draft.otherDeductions),
+      dailyRate,
+      otType,
+      breakHours,
+      travelCost,
+      foodCost,
+      otherIncome,
+      otherDeductions,
+      ...payroll,
       checkInGPS: gpsFromText(draft.gpsIn),
       checkOutGPS: gpsFromText(draft.gpsOut),
       tasks: taskItems,
