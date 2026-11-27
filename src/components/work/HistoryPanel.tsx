@@ -19,6 +19,7 @@ import {
   DEFAULT_SEED_LOGS,
   OT_OPTIONS,
   WAGE_TYPE_OPTIONS,
+  actualWorkHours,
   buildCSV,
   calculatePayroll,
   formatTHB,
@@ -843,6 +844,10 @@ export function HistoryPanel({
               ) : null}
 
               <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-border pt-3 text-xs md:grid-cols-4">
+                <Cell
+                  label="ชั่วโมงทำงานจริง"
+                  value={`${actualWorkHours(log.grossHours ?? 0, log.breakHours, log.wageType)} ชม.`}
+                />
                 <Cell label="ชั่วโมงปกติ" value={`${log.workingHours} ชม.`} />
                 <Cell label={`OT x${log.otType}`} value={`${log.otHours} ชม.`} />
                 <Cell label="ค่าแรง+OT" value={formatTHB(log.baseWage + log.otIncome)} />

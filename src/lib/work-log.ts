@@ -206,8 +206,7 @@ export function calculatePayroll(
         ? 0
         : BREAK_HOURS;
 
-  let net = grossHours >= breakDeduction ? grossHours - breakDeduction : grossHours;
-  net = Math.max(round2(net), 0);
+  const net = actualWorkHours(grossHours, breakDeduction, wageType);
 
   let workingHours = net;
   let otHours = 0;
@@ -263,6 +262,13 @@ export function calculatePayroll(
     otIncome: Math.round(otIncome),
     netIncome: Math.round(netIncome),
   };
+}
+
+export function actualWorkHours(grossHours: number, breakHours?: number, wageType?: WageType) {
+  const defaultBreak = wageType === "per_job" ? 0 : BREAK_HOURS;
+  const deduction = typeof breakHours === "number" ? Math.max(breakHours, 0) : defaultBreak;
+  const net = grossHours >= deduction ? grossHours - deduction : grossHours;
+  return Math.max(round2(net), 0);
 }
 
 export function round2(n: number) {
@@ -346,7 +352,7 @@ export function summarizeMonth(logs: WorkLog[], yearMonth: string): MonthlySumma
   for (const l of filtered) {
     days.add(l.date);
     totalNet += l.netIncome ?? 0;
-    totalHours += (l.workingHours ?? 0) + (l.otHours ?? 0);
+    totalHours += actualWorkHours(l.grossHours ?? 0, l.breakHours, l.wageType);
     totalOtHours += l.otHours ?? 0;
     totalOtIncome += l.otIncome ?? 0;
     totalAllowances += (l.travelCost ?? 0) + (l.foodCost ?? 0) + (l.otherIncome ?? 0);

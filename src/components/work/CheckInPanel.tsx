@@ -21,6 +21,7 @@ import {
   DEFAULT_WORK_TYPE_RATES,
   OT_OPTIONS,
   WAGE_TYPE_OPTIONS,
+  actualWorkHours,
   calculatePayroll,
   formatDuration,
   fromLocalInput,
@@ -1273,18 +1274,20 @@ function CheckoutConfirmSheet({
           </div>
         </div>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-border bg-secondary/60 p-3 text-center">
+        <div className="mt-4 grid grid-cols-2 gap-2 rounded-xl border border-border bg-secondary/60 p-3 text-center sm:grid-cols-4">
           <div>
-            <p className="text-[10px] font-semibold text-muted-foreground">ชั่วโมงทำงาน</p>
+            <p className="text-[10px] font-semibold text-muted-foreground">ชั่วโมงทำงานจริง</p>
+            <p className="text-sm font-bold tabular-nums">
+              {actualWorkHours(preview.grossHours, breakHours, wageType).toFixed(2)} ชม.
+            </p>
+          </div>
+          <div>
+            <p className="text-[10px] font-semibold text-muted-foreground">ชั่วโมงปกติ</p>
             <p className="text-sm font-bold tabular-nums">{preview.workingHours.toFixed(2)} ชม.</p>
           </div>
           <div>
-            <p className="text-[10px] font-semibold text-muted-foreground">
-              {wageType === "per_job" ? "ค่าแรงต่องาน" : "ค่าแรง+OT"}
-            </p>
-            <p className="text-sm font-bold tabular-nums text-foreground">
-              ฿{(preview.baseWage + preview.otIncome).toLocaleString("th-TH")}
-            </p>
+            <p className="text-[10px] font-semibold text-muted-foreground">ชั่วโมง OT</p>
+            <p className="text-sm font-bold tabular-nums">{preview.otHours.toFixed(2)} ชม.</p>
           </div>
           <div>
             <p className="text-[10px] font-semibold text-muted-foreground">รายได้สุทธิ</p>

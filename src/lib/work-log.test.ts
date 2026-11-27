@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEFAULT_RATES,
   OT_OPTIONS,
+  actualWorkHours,
   calculatePayroll,
   dateInBangkok,
   parseCSVToLogs,
@@ -22,6 +23,7 @@ describe("Work Tracker payroll", () => {
     });
 
     expect(result.grossHours).toBe(12);
+    expect(actualWorkHours(result.grossHours, 1, "daily")).toBe(11);
     expect(result.workingHours).toBe(8);
     expect(result.otHours).toBe(0);
     expect(result.baseWage).toBe(800);
