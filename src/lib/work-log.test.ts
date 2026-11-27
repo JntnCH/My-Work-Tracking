@@ -15,13 +15,13 @@ describe("Work Tracker payroll", () => {
   });
 
   it("does not add OT income when the OT multiplier is zero", () => {
-    const result = calculatePayroll("2026-08-14T01:00:00.000Z", "2026-08-14T10:00:00.000Z", {
+    const result = calculatePayroll("2026-08-14T01:00:00.000Z", "2026-08-14T13:00:00.000Z", {
       ...DEFAULT_RATES,
       dailyRate: 800,
       otType: 0,
     });
 
-    expect(result.grossHours).toBe(9);
+    expect(result.grossHours).toBe(12);
     expect(result.workingHours).toBe(8);
     expect(result.otHours).toBe(0);
     expect(result.baseWage).toBe(800);
