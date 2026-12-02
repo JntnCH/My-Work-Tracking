@@ -124,7 +124,10 @@ export function CheckInPanel({
   const [catOpen, setCatOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [taskInput, setTaskInput] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraError, setCameraError] = useState("");
 
   // Sync state with active shift or category changes
   useEffect(() => {
@@ -275,17 +278,72 @@ export function CheckInPanel({
     }
   };
 
-  const onPhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => setPhoto(String(ev.target?.result ?? ""));
-    reader.readAsDataURL(file);
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!cameraOpen || !cameraStream || !video) return;
+    video.srcObject = cameraStream;
+    void video.play().catch(() => setCameraError("ไม่สามารถเปิดภาพจากกล้องได้ กรุณาลองใหม่"));
+    return () => {
+      video.pause();
+      video.srcObject = null;
+    };
+  }, [cameraOpen, cameraStream]);
+
+  useEffect(() => {
+    return () => cameraStream?.getTracks().forEach((track) => track.stop());
+  }, [cameraStream]);
+
+  const stopCamera = () => {
+    setCameraOpen(false);
+    setCameraStream(null);
+  };
+
+  const openCamera = async () => {
+    setCameraError("");
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setCameraError("เบราว์เซอร์นี้ไม่รองรับการเปิดกล้อง กรุณาเปิดผ่าน Safari หรือ Chrome บน HTTPS");
+      setCameraOpen(true);
+      return;
+    }
+    setCameraOpen(true);
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: "user" } },
+      });
+      setCameraStream(stream);
+    } catch (error) {
+      setCameraError(
+        error instanceof Error && error.name === "NotAllowedError"
+          ? "ยังไม่ได้อนุญาตให้ใช้กล้อง กรุณาเปิดสิทธิ์กล้องในการตั้งค่าเบราว์เซอร์"
+          : "เปิดกล้องไม่สำเร็จ กรุณาตรวจสอบสิทธิ์กล้องแล้วลองอีกครั้ง",
+      );
+    }
+  };
+
+  const capturePhoto = () => {
+    const video = videoRef.current;
+    if (!video || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+      setCameraError("กล้องยังไม่พร้อม กรุณารอสักครู่แล้วลองถ่ายใหม่");
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = video.videoWidth;
+    canvas.height = video.videoHeight;
+    const context = canvas.getContext("2d");
+    if (!context || !canvas.width || !canvas.height) {
+      setCameraError("ไม่สามารถบันทึกภาพจากกล้องได้ กรุณาลองใหม่");
+      return;
+    }
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    setPhoto(canvas.toDataURL("image/jpeg", 0.88));
+    stopCamera();
+    setCameraError("");
   };
 
   const resetPhoto = () => {
     setPhoto(null);
-    if (fileRef.current) fileRef.current.value = "";
+    setCameraError("");
   };
 
   // Tasks belong to the shift in progress only.
@@ -301,6 +359,10 @@ export function CheckInPanel({
 
   const doCheckIn = async () => {
     if (active || gpsLoading) return;
+    if (!photo) {
+      toast.error("กรุณาถ่ายรูปใบหน้าด้วยกล้องก่อน Check-in");
+      return;
+    }
 
     const rawDailyRate = dailyRateInput.trim();
     const dailyRate = Number(rawDailyRate);
@@ -972,36 +1034,90 @@ export function CheckInPanel({
           </div>
         </div>
 
-        {/* Evidence */}
+        {/* Required live camera evidence */}
         <div className="grid grid-cols-1 gap-4">
-          <div className="rounded-xl border-2 border-dashed border-border p-4 text-center">
-            <input
-              ref={fileRef}
-              id="imageInput"
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={onPhoto}
-            />
-            {photo ? (
-              <div className="flex flex-col items-center">
-                <img src={photo} alt="รูปหลักฐาน" className="mb-2 h-32 rounded-lg object-cover" />
-                <button
-                  onClick={resetPhoto}
-                  className="flex items-center gap-1 text-xs text-destructive"
-                >
-                  <X className="h-3.5 w-3.5" /> ลบรูป
-                </button>
+          <div className="rounded-xl border-2 border-dashed border-primary/40 bg-primary/5 p-4 text-center">
+            <div className="mb-3 flex items-center justify-center gap-2 text-sm font-bold text-foreground">
+              <Camera className="h-5 w-5 text-primary" />
+              {active ? "รูปหลักฐาน Check-out" : "ถ่ายรูปใบหน้าก่อน Check-in"}
+              {!active ? <span className="text-destructive">* จำเป็น</span> : null}
+            </div>
+            {cameraOpen ? (
+              <div className="space-y-3">
+                {cameraStream ? (
+                  <video
+                    ref={videoRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="mx-auto max-h-80 w-full rounded-xl bg-black object-cover"
+                    aria-label="ภาพตัวอย่างจากกล้องหน้า"
+                  />
+                ) : null}
+                {cameraError ? <p role="alert" className="text-xs text-destructive">{cameraError}</p> : null}
+                <div className="flex flex-wrap justify-center gap-2">
+                  {cameraStream ? (
+                    <button
+                      type="button"
+                      onClick={capturePhoto}
+                      className="rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground"
+                    >
+                      ถ่ายรูปตอนนี้
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void openCamera()}
+                      className="rounded-full bg-primary px-5 py-2.5 text-sm font-bold text-primary-foreground"
+                    >
+                      ลองเปิดกล้องอีกครั้ง
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={stopCamera}
+                    className="rounded-full border border-border px-5 py-2.5 text-sm font-semibold"
+                  >
+                    ปิดกล้อง
+                  </button>
+                </div>
+              </div>
+            ) : photo ? (
+              <div className="flex flex-col items-center gap-2">
+                <img src={photo} alt="รูปถ่ายจากกล้องหน้า" className="mb-1 max-h-48 rounded-xl object-cover" />
+                <p className="text-xs font-semibold text-success">ถ่ายรูปแล้ว พร้อม Check-in</p>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void openCamera()}
+                    className="rounded-full border border-border px-4 py-2 text-xs font-semibold"
+                  >
+                    ถ่ายใหม่
+                  </button>
+                  <button
+                    type="button"
+                    onClick={resetPhoto}
+                    className="rounded-full border border-border px-4 py-2 text-xs font-semibold text-destructive"
+                  >
+                    ลบรูป
+                  </button>
+                </div>
               </div>
             ) : (
-              <button
-                onClick={() => fileRef.current?.click()}
-                className="flex w-full flex-col items-center gap-2 py-4 text-muted-foreground"
-              >
-                <Camera className="h-7 w-7 text-violet-500 dark:text-violet-400" />
-                <span className="text-xs font-medium">ถ่ายรูป / แนบรูปหลักฐาน (ไม่บังคับ)</span>
-              </button>
+              <div className="space-y-2">
+                <p className="text-xs text-muted-foreground">
+                  ต้องถ่ายภาพจากกล้องหน้าสดเท่านั้น ไม่สามารถเลือกภาพจากคลังรูปได้
+                </p>
+                <button
+                  type="button"
+                  onClick={() => void openCamera()}
+                  className="mx-auto flex w-full flex-col items-center gap-2 rounded-xl border border-primary/30 bg-card py-4 text-primary"
+                >
+                  <Camera className="h-8 w-8" />
+                  <span className="text-sm font-bold">เปิดกล้องหน้าเพื่อถ่ายรูป</span>
+                </button>
+                {cameraError ? <p role="alert" className="text-xs text-destructive">{cameraError}</p> : null}
+              </div>
             )}
           </div>
         </div>
