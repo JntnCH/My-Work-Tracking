@@ -20,11 +20,13 @@ async function sha256(value: string): Promise<string> {
 
 function createChallengeSequence(): string[] {
   const actions = ["blink", "turn_left", "turn_right"];
-  const bytes = new Uint8Array(actions.length);
-  crypto.getRandomValues(bytes);
-  return bytes.map((value) => actions[value % actions.length]!).filter(
-    (action, index, all) => all.indexOf(action) === index,
-  );
+  const random = new Uint32Array(actions.length);
+  crypto.getRandomValues(random);
+  for (let index = actions.length - 1; index > 0; index -= 1) {
+    const swapIndex = random[index]! % (index + 1);
+    [actions[index], actions[swapIndex]] = [actions[swapIndex]!, actions[index]!];
+  }
+  return actions;
 }
 
 async function getAdmin() {
