@@ -76,3 +76,20 @@ Do not apply the migration to the live Supabase project or enable Check-in enfor
 - A server endpoint that consumes and validates the challenge against captured frames and returns an approved event ID.
 - Check-in and Check-out integration that requires the corresponding approved event ID before saving the work log.
 - Automated tests, build/typecheck, and production deployment.
+
+
+## Isolated Railway API foundation
+
+The `face-verification-service/` directory now contains a separate FastAPI/Docker service foundation:
+
+- Supabase Auth token validation against the Auth user endpoint.
+- User-, purpose-, expiry-, and token-hash-bound challenge consumption using a single atomic PostgREST update.
+- Consent/profile-state checks scoped to the authenticated user.
+- AES-256-GCM template encryption helpers with user-specific associated data.
+- YuNet/SFace model loading only when pinned model paths and SHA-256 values are supplied.
+- Health and readiness endpoints.
+- CI workflow for Python syntax checks and focused unit tests.
+
+**Important:** The verification endpoint intentionally returns HTTP 503 after the account/challenge checks. It does not create an approved verification event, store an enrollment template, or authorize any work-log write. The PAD adapter has not been validated, and the service is not deployed. This is a fail-closed foundation, not a functioning production biometric system.
+
+The new CI workflow is currently running. Review its result before treating the service foundation as validated.
