@@ -55,6 +55,12 @@ const TABS = [
     iconColor: "text-amber-500 dark:text-amber-400",
   },
   {
+    id: "payroll",
+    label: "ค่าแรง / หักหนี้",
+    icon: CreditCard,
+    iconColor: "text-rose-500 dark:text-rose-400",
+  },
+  {
     id: "settings",
     label: "ตั้งค่าระบบ",
     icon: Settings2,
