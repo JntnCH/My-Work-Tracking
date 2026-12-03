@@ -1,0 +1,30 @@
+name: Face Verification Service CI
+
+on:
+  pull_request:
+    paths:
+      - "face-verification-service/**"
+      - ".github/workflows/face-verification-ci.yml"
+  push:
+    branches:
+      - feat/multi-user-face-verification
+    paths:
+      - "face-verification-service/**"
+      - ".github/workflows/face-verification-ci.yml"
+
+jobs:
+  test-face-service:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: face-verification-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: face-verification-service/requirements.txt
+      - run: pip install -r requirements.txt
+      - run: python -m compileall -q app tests
+      - run: python -m pytest -q
