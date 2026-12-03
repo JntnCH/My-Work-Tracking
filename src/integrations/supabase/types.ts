@@ -104,7 +104,7 @@ type BranchSettingsRow = {
   updated_at: string;
 };
 
-type DashboardLayoutRow = {
+type PayrollRunRow = {\n  id: string;\n  user_id: string;\n  start_date: string;\n  end_date: string;\n  gross_pay: number;\n  existing_deductions: number;\n  debt_deductions: number;\n  net_pay: number;\n  deductions: Json;\n  status: "processing" | "completed" | "failed";\n  created_at: string;\n  updated_at: string;\n};\n\ntype DashboardLayoutRow = {
   user_id: string;
   viewport: "mobile" | "desktop";
   layout: Json;
@@ -148,7 +148,7 @@ export type Database = {
         Partial<BranchSettingsRow> & Pick<BranchSettingsRow, "branch_id" | "user_id">,
         Partial<BranchSettingsRow>
       >;
-      dashboard_layouts: TableDefinition<
+      payroll_runs: TableDefinition<\n        PayrollRunRow,\n        Partial<PayrollRunRow> & Pick<PayrollRunRow, "id" | "user_id" | "start_date" | "end_date">,\n        Partial<PayrollRunRow>\n      >;\n      dashboard_layouts: TableDefinition<
         DashboardLayoutRow,
         Partial<DashboardLayoutRow> & Pick<DashboardLayoutRow, "user_id" | "viewport">,
         Partial<DashboardLayoutRow>
