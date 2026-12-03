@@ -6,7 +6,8 @@ import { AppHeader } from "@/components/work/AppHeader";
 import { CheckInPanel } from "@/components/work/CheckInPanel";
 import { DashboardPanel } from "@/components/work/DashboardPanel";
 import { HistoryPanel } from "@/components/work/HistoryPanel";
-import { SettingsPanel } from "@/components/work/SettingsPanel";\nimport { PayrollPanel } from "@/components/work/PayrollPanel";
+import { SettingsPanel } from "@/components/work/SettingsPanel";
+import { PayrollPanel } from "@/components/work/PayrollPanel";
 import { FaceLockScreen, useFaceLock } from "@/components/work/FaceLock";
 import { useWorkTracker } from "@/hooks/use-work-tracker";
 import { useDashboardLayout } from "@/hooks/use-dashboard-layout";
@@ -289,7 +290,9 @@ function Index() {
             syncing={tracker.syncing}
             onRefresh={() => void tracker.pullFromSheet()}
           />
-        ) : tab === "payroll" ? (\n          <PayrollPanel logs={tracker.logs} />\n        ) : tab === "history" ? (
+        ) : tab === "payroll" ? (
+          <PayrollPanel logs={tracker.logs} />
+        ) : tab === "history" ? (
           <HistoryPanel
             logs={tracker.logs}
             syncing={tracker.syncing}
