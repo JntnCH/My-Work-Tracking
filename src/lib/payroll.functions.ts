@@ -6,7 +6,7 @@ const repaymentSchema = z.object({
   debtId: z.string().min(1),
   amount: z.number().positive(),
   deductionType: z.enum(["fixed", "percentage"]),
-  rate: z.number().min(0).max(100),
+  rate: z.number().nonnegative(),
 });
 
 const payrollSchema = z.object({
@@ -60,6 +60,7 @@ export const confirmPayrollRun = createServerFn({ method: "POST" })
     const debtMap = new Map((debtPayload.data || []).map((debt) => [debt.id, debt.outstanding]));
     const seenDebtIds = new Set<string>();
     for (const repayment of data.repayments) {
+      if (repayment.deductionType === "percentage" && repayment.rate > 100) throw new Error("เปอร์เซ็นต์หักชำระต้องไม่เกิน 100%");
       if (seenDebtIds.has(repayment.debtId)) throw new Error("ห้ามเลือกหนี้รายการเดิมซ้ำ");
       seenDebtIds.add(repayment.debtId);
       const outstanding = debtMap.get(repayment.debtId);
