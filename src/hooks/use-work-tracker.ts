@@ -26,7 +26,6 @@ import { getSheetsAuthPayload } from "@/lib/sheets-credentials";
 import { getGoogleAccessToken } from "@/lib/firebase";
 import {
   addDBBranch,
-  addDBWorkType,
   deleteDBWorkLog,
   fetchDBBranches,
   fetchDBBranchSettings,
@@ -39,10 +38,8 @@ import {
   saveDBWorkLog,
   saveDBWorkTypeList,
   syncDBWorkTypes,
-  softDeleteDBWorkType,
   updateDBAirtableStatus,
   updateDBBranch,
-  updateDBWorkType,
   type DBBranch,
   type BranchSettings,
   type DBOtType,
