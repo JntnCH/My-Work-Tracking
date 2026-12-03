@@ -97,6 +97,15 @@ jobs:
             source="${mapping#*:}"
             value="${!source:-}"
 
+            # Runtime Supabase variables can reuse the matching public GitHub Actions
+            # Variables when a separate server-side Secret has not been configured.
+            if [[ -z "$value" ]]; then
+              case "$target" in
+                SUPABASE_URL) value="${GH_VAR_VITE_SUPABASE_URL:-}" ;;
+                SUPABASE_PUBLISHABLE_KEY|SUPABASE_ANON_KEY) value="${GH_VAR_VITE_SUPABASE_PUBLISHABLE_KEY:-}" ;;
+              esac
+            fi
+
             if [[ -z "$value" ]]; then
               echo "Skipped $target (GitHub value is empty or not configured)"
               ((skipped+=1))
