@@ -104,7 +104,22 @@ type BranchSettingsRow = {
   updated_at: string;
 };
 
-type PayrollRunRow = {\n  id: string;\n  user_id: string;\n  start_date: string;\n  end_date: string;\n  gross_pay: number;\n  existing_deductions: number;\n  debt_deductions: number;\n  net_pay: number;\n  deductions: Json;\n  status: "processing" | "completed" | "failed";\n  created_at: string;\n  updated_at: string;\n};\n\ntype DashboardLayoutRow = {
+type PayrollRunRow = {
+  id: string;
+  user_id: string;
+  start_date: string;
+  end_date: string;
+  gross_pay: number;
+  existing_deductions: number;
+  debt_deductions: number;
+  net_pay: number;
+  deductions: Json;
+  status: "processing" | "completed" | "failed";
+  created_at: string;
+  updated_at: string;
+};
+
+type DashboardLayoutRow = {
   user_id: string;
   viewport: "mobile" | "desktop";
   layout: Json;
@@ -148,7 +163,12 @@ export type Database = {
         Partial<BranchSettingsRow> & Pick<BranchSettingsRow, "branch_id" | "user_id">,
         Partial<BranchSettingsRow>
       >;
-      payroll_runs: TableDefinition<\n        PayrollRunRow,\n        Partial<PayrollRunRow> & Pick<PayrollRunRow, "id" | "user_id" | "start_date" | "end_date">,\n        Partial<PayrollRunRow>\n      >;\n      dashboard_layouts: TableDefinition<
+      payroll_runs: TableDefinition<
+        PayrollRunRow,
+        Partial<PayrollRunRow> & Pick<PayrollRunRow, "id" | "user_id" | "start_date" | "end_date">,
+        Partial<PayrollRunRow>
+      >;
+      dashboard_layouts: TableDefinition<
         DashboardLayoutRow,
         Partial<DashboardLayoutRow> & Pick<DashboardLayoutRow, "user_id" | "viewport">,
         Partial<DashboardLayoutRow>
