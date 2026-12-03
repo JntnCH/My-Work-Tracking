@@ -2,7 +2,7 @@
 
 ## Status
 
-This branch introduces the database security boundary only. It is not enabled in production and must not be described as working Face Verification yet.
+This branch now contains the database security boundary, authenticated consent/status APIs, and short-lived purpose-bound challenge issuance. It still does not perform face recognition, liveness/PAD, or enforce Check-in/Check-out, and is not enabled in production.
 
 ## Identity model
 
@@ -50,7 +50,7 @@ Randomized, single-use blink/head-turn challenges are an active-liveness layer, 
 ## Required integration work
 
 - Add the enrollment screen under Settings → Authentication.
-- Replace photo-only check-in with server-verified check-in and check-out.
+- Replace photo-only check-in with server-verified check-in and check-out. Both actions must use the same mandatory 1:1 identity check and liveness/PAD gate; neither action may bypass it.
 - Persist the returned verification event IDs in work_logs.
 - Block both actions when the profile is not active, the challenge expires/replays, detection fails, liveness fails, or the similarity decision fails.
 - Add account-owner history and authorized administrator audit views.
@@ -60,3 +60,19 @@ Randomized, single-use blink/head-turn challenges are an active-liveness layer, 
 ## Deployment rule
 
 Do not apply the migration to the live Supabase project or enable Check-in enforcement until the API, UI, automated tests, model artifact review, and deployment secrets are all ready. Cloudflare remains unchanged during development.
+
+
+## Implemented in the current feature branch
+
+- `src/lib/face-verification.functions.ts` adds authenticated server functions to record explicit consent, return the caller's own enrollment status, and issue a two-minute single-use challenge bound to `enrollment`, `check_in`, or `check_out`.
+- Challenge issuance checks the caller's own profile and blocks Check-in/Check-out unless the profile is active and consent remains valid.
+- The challenge sequence is randomized and contains blink, left-turn, and right-turn actions. This is only a challenge signal; it is not a PAD decision.
+- `src/integrations/supabase/types.ts` now includes the new biometric tables and work-log event references.
+
+## Not yet implemented
+
+- Camera enrollment capture and upload to the private evidence bucket.
+- The actual face detector, 1:1 embedding comparison, encrypted-template lifecycle, and dedicated PAD evaluation.
+- A server endpoint that consumes and validates the challenge against captured frames and returns an approved event ID.
+- Check-in and Check-out integration that requires the corresponding approved event ID before saving the work log.
+- Automated tests, build/typecheck, and production deployment.
