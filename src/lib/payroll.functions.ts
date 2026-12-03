@@ -6,7 +6,7 @@ const repaymentSchema = z.object({
   debtId: z.string().min(1),
   amount: z.number().positive(),
   deductionType: z.enum(["fixed", "percentage"]),
-  rate: z.number().nonnegative(),
+  rate: z.number().min(0).max(100),
 });
 
 const payrollSchema = z.object({
@@ -49,7 +49,35 @@ export const confirmPayrollRun = createServerFn({ method: "POST" })
     const { baseUrl, apiKey } = debtApiConfig();
     const supabase = context.supabase;
     const userId = context.userId;
+    const debtResponse = await fetch(`${baseUrl}/api/debts`, {
+      headers: { "x-work-tracking-api-key": apiKey },
+      cache: "no-store",
+    });
+    if (!debtResponse.ok) throw new Error("ไม่สามารถตรวจสอบยอดหนี้ก่อนบันทึกได้");
+    const debtPayload = await debtResponse.json() as {
+      data?: { id: string; outstanding: number }[];
+    };
+    const debtMap = new Map((debtPayload.data || []).map((debt) => [debt.id, debt.outstanding]));
+    const seenDebtIds = new Set<string>();
+    for (const repayment of data.repayments) {
+      if (seenDebtIds.has(repayment.debtId)) throw new Error("ห้ามเลือกหนี้รายการเดิมซ้ำ");
+      seenDebtIds.add(repayment.debtId);
+      const outstanding = debtMap.get(repayment.debtId);
+      if (outstanding === undefined) throw new Error("ไม่พบหนี้ที่เลือกหรือหนี้ถูกปิดแล้ว");
+      const expected = Math.min(
+        outstanding,
+        repayment.deductionType === "percentage"
+          ? data.grossPay * repayment.rate / 100
+          : repayment.rate,
+      );
+      if (Math.abs(Math.round(expected * 100) / 100 - repayment.amount) > 0.01) {
+        throw new Error("ยอดหักชำระไม่ตรงกับรูปแบบและฐานคำนวณที่เลือก");
+      }
+    }
     const totalDebtDeductions = data.repayments.reduce((sum, item) => sum + item.amount, 0);
+    if (totalDebtDeductions + data.existingDeductions > data.grossPay) {
+      throw new Error("ยอดหักรวมเกินรายได้รวม");
+    }
     const netPay = Math.max(0, data.grossPay - data.existingDeductions - totalDebtDeductions);
 
     const { error: insertError } = await supabase.from("payroll_runs").upsert({
