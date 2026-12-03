@@ -427,6 +427,10 @@ export function CheckInPanel({
 
   const doCheckOut = async () => {
     if (!active || gpsLoading) return false;
+    if (!photo) {
+      toast.error("กรุณาถ่ายรูปใบหน้าด้วยกล้องก่อน Check-out");
+      return false;
+    }
 
     const checkoutGPS = await fetchGPS();
     if (!checkoutGPS) {
@@ -1040,7 +1044,7 @@ export function CheckInPanel({
             <div className="mb-3 flex items-center justify-center gap-2 text-sm font-bold text-foreground">
               <Camera className="h-5 w-5 text-primary" />
               {active ? "รูปหลักฐาน Check-out" : "ถ่ายรูปใบหน้าก่อน Check-in"}
-              {!active ? <span className="text-destructive">* จำเป็น</span> : null}
+              <span className="text-destructive">* จำเป็น</span>
             </div>
             {cameraOpen ? (
               <div className="space-y-3">
@@ -1085,7 +1089,7 @@ export function CheckInPanel({
             ) : photo ? (
               <div className="flex flex-col items-center gap-2">
                 <img src={photo} alt="รูปถ่ายจากกล้องหน้า" className="mb-1 max-h-48 rounded-xl object-cover" />
-                <p className="text-xs font-semibold text-success">ถ่ายรูปแล้ว พร้อม Check-in</p>
+                <p className="text-xs font-semibold text-success">ถ่ายรูปแล้ว พร้อม {active ? "Check-out" : "Check-in"}</p>
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -1134,6 +1138,10 @@ export function CheckInPanel({
           <button
             onClick={() => {
               if (!active || gpsLoading) return;
+              if (!photo) {
+                toast.error("กรุณาถ่ายรูปใบหน้าด้วยกล้องก่อน Check-out");
+                return;
+              }
               setCheckoutOpen(true);
             }}
             disabled={!active || gpsLoading}
