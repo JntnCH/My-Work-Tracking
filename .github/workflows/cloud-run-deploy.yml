@@ -2,95 +2,231 @@ name: Deploy to Cloud Run
 
 on:
   workflow_dispatch:
-    inputs:
-      environment:
-        description: 'Deployment environment'
-        required: true
-        default: 'production'
-        type: choice
-        options:
-          - production
-          - staging
+
+permissions:
+  contents: read
 
 env:
   GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
   GCP_REGION: ${{ vars.GCP_REGION }}
   CLOUD_RUN_SERVICE: ${{ vars.CLOUD_RUN_SERVICE }}
   GAR_REPOSITORY: ${{ vars.GAR_REPOSITORY }}
-  IMAGE_NAME: ${{ vars.GAR_REPOSITORY }}/my-work-tracking
+  CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
 
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-
     steps:
+      - name: Validate deployment configuration
+        shell: bash
+        env:
+          GCP_SERVICE_ACCOUNT_JSON: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in GCP_PROJECT_ID GCP_REGION CLOUD_RUN_SERVICE GAR_REPOSITORY CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT; do
+            if [[ -z "${!name:-}" ]]; then
+              missing+=("$name (GitHub Variable)")
+            fi
+          done
+          if [[ -z "${GCP_SERVICE_ACCOUNT_JSON:-}" ]]; then
+            missing+=("GCP_SERVICE_ACCOUNT_JSON (GitHub Secret)")
+          fi
+          if (( ${#missing[@]} > 0 )); then
+            printf 'Missing required deployment configuration:\n'
+            printf ' - %s\n' "${missing[@]}"
+            exit 1
+          fi
+          echo "Deployment configuration is present."
+
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Set up Cloud SDK
-        uses: google-github-actions/setup-gcloud@v1
-
-      - name: Configure GCP Authentication with Service Account
+      - name: Authenticate to Google Cloud with Service Account JSON
         uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GCP_SERVICE_ACCOUNT_JSON }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
 
-      - name: Configure Docker to use gcloud as credential helper
+      - name: Set up Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Configure Docker authentication
+        shell: bash
         run: |
-          gcloud auth configure-docker ${{ env.GCP_REGION }}-docker.pkg.dev
+          set -euo pipefail
+          gcloud auth configure-docker "${GCP_REGION}-docker.pkg.dev" --quiet
+
+      - name: Validate required runtime secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          required_secrets=(
+            SUPABASE_URL
+            SUPABASE_PUBLISHABLE_KEY
+            SUPABASE_SERVICE_ROLE_KEY
+            GOOGLE_SERVICE_ACCOUNT_JSON
+          )
+          missing=()
+          for secret_name in "${required_secrets[@]}"; do
+            if ! gcloud secrets versions describe latest \
+              --secret="$secret_name" \
+              --project="$GCP_PROJECT_ID" >/dev/null 2>&1; then
+              missing+=("$secret_name")
+            fi
+          done
+          if (( ${#missing[@]} > 0 )); then
+            printf 'Missing Google Secret Manager secret(s) or latest versions:\n'
+            printf ' - %s\n' "${missing[@]}"
+            echo "Create these secrets and grant Secret Manager Secret Accessor to the Cloud Run runtime service account."
+            exit 1
+          fi
+          echo "Required runtime secrets are available."
 
       - name: Build Docker image
+        shell: bash
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+          VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+          VITE_FIREBASE_MEASUREMENT_ID: ${{ vars.VITE_FIREBASE_MEASUREMENT_ID }}
+          VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+          VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+          VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+          VITE_LINE_LIFF_ID: ${{ secrets.VITE_LINE_LIFF_ID }}
         run: |
-          docker build \
-            --build-arg VITE_SUPABASE_URL=${{ vars.VITE_SUPABASE_URL }} \
-            --build-arg VITE_SUPABASE_PUBLISHABLE_KEY=${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }} \
-            --build-arg VITE_FIREBASE_API_KEY=${{ secrets.VITE_FIREBASE_API_KEY }} \
-            --build-arg VITE_FIREBASE_APP_ID=${{ vars.VITE_FIREBASE_APP_ID }} \
-            --build-arg VITE_FIREBASE_AUTH_DOMAIN=${{ vars.VITE_FIREBASE_AUTH_DOMAIN }} \
-            --build-arg VITE_FIREBASE_MEASUREMENT_ID=${{ vars.VITE_FIREBASE_MEASUREMENT_ID }} \
-            --build-arg VITE_FIREBASE_MESSAGING_SENDER_ID=${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }} \
-            --build-arg VITE_FIREBASE_PROJECT_ID=${{ vars.VITE_FIREBASE_PROJECT_ID }} \
-            --build-arg VITE_FIREBASE_STORAGE_BUCKET=${{ vars.VITE_FIREBASE_STORAGE_BUCKET }} \
-            --build-arg VITE_LINE_LIFF_ID=${{ secrets.VITE_LINE_LIFF_ID }} \
-            -t ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.IMAGE_NAME }}:${{ github.sha }} \
-            -t ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.IMAGE_NAME }}:latest \
+          set -euo pipefail
+          IMAGE_URI="${GCP_REGION}-docker.pkg.dev/${GCP_PROJECT_ID}/${GAR_REPOSITORY}/my-work-tracking"
+          docker build --pull \
+            --build-arg "VITE_SUPABASE_URL=${VITE_SUPABASE_URL:-}" \
+            --build-arg "VITE_SUPABASE_PUBLISHABLE_KEY=${VITE_SUPABASE_PUBLISHABLE_KEY:-}" \
+            --build-arg "VITE_FIREBASE_API_KEY=${VITE_FIREBASE_API_KEY:-}" \
+            --build-arg "VITE_FIREBASE_APP_ID=${VITE_FIREBASE_APP_ID:-}" \
+            --build-arg "VITE_FIREBASE_AUTH_DOMAIN=${VITE_FIREBASE_AUTH_DOMAIN:-}" \
+            --build-arg "VITE_FIREBASE_MEASUREMENT_ID=${VITE_FIREBASE_MEASUREMENT_ID:-}" \
+            --build-arg "VITE_FIREBASE_MESSAGING_SENDER_ID=${VITE_FIREBASE_MESSAGING_SENDER_ID:-}" \
+            --build-arg "VITE_FIREBASE_PROJECT_ID=${VITE_FIREBASE_PROJECT_ID:-}" \
+            --build-arg "VITE_FIREBASE_STORAGE_BUCKET=${VITE_FIREBASE_STORAGE_BUCKET:-}" \
+            --build-arg "VITE_LINE_LIFF_ID=${VITE_LINE_LIFF_ID:-}" \
+            --tag "${IMAGE_URI}:${GITHUB_SHA}" \
+            --tag "${IMAGE_URI}:latest" \
             .
+          docker image inspect "${IMAGE_URI}:${GITHUB_SHA}" >/dev/null
+          echo "IMAGE_URI=${IMAGE_URI}" >> "$GITHUB_ENV"
 
-      - name: Push Docker image to Artifact Registry
+      - name: Push image to Artifact Registry
+        shell: bash
         run: |
-          docker push ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
-          docker push ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.IMAGE_NAME }}:latest
+          set -euo pipefail
+          docker push "${IMAGE_URI}:${GITHUB_SHA}"
+          docker push "${IMAGE_URI}:latest"
+          gcloud artifacts docker images describe "${IMAGE_URI}:${GITHUB_SHA}" \
+            --project="$GCP_PROJECT_ID" >/dev/null
+          echo "Artifact Registry image verified."
 
       - name: Deploy to Cloud Run
+        shell: bash
         run: |
-          gcloud run deploy ${{ env.CLOUD_RUN_SERVICE }} \
-            --image ${{ env.GCP_REGION }}-docker.pkg.dev/${{ env.GCP_PROJECT_ID }}/${{ env.IMAGE_NAME }}:${{ github.sha }} \
-            --region ${{ env.GCP_REGION }} \
+          set -euo pipefail
+          secret_bindings=(
+            "SUPABASE_URL=SUPABASE_URL:latest"
+            "SUPABASE_PUBLISHABLE_KEY=SUPABASE_PUBLISHABLE_KEY:latest"
+            "SUPABASE_SERVICE_ROLE_KEY=SUPABASE_SERVICE_ROLE_KEY:latest"
+            "GOOGLE_SERVICE_ACCOUNT_JSON=GOOGLE_SERVICE_ACCOUNT_JSON:latest"
+          )
+
+          if gcloud secrets versions describe latest --secret=AIRTABLE_API_KEY --project="$GCP_PROJECT_ID" >/dev/null 2>&1 \
+            && gcloud secrets versions describe latest --secret=AIRTABLE_BASE_ID --project="$GCP_PROJECT_ID" >/dev/null 2>&1; then
+            secret_bindings+=("AIRTABLE_API_KEY=AIRTABLE_API_KEY:latest")
+            secret_bindings+=("AIRTABLE_BASE_ID=AIRTABLE_BASE_ID:latest")
+            if gcloud secrets versions describe latest --secret=AIRTABLE_TABLE_NAME --project="$GCP_PROJECT_ID" >/dev/null 2>&1; then
+              secret_bindings+=("AIRTABLE_TABLE_NAME=AIRTABLE_TABLE_NAME:latest")
+            fi
+          else
+            echo "Airtable secrets not configured; Airtable integration will remain unavailable."
+          fi
+
+          secret_list="$(IFS=,; echo "${secret_bindings[*]}")"
+          gcloud run deploy "$CLOUD_RUN_SERVICE" \
+            --image "${IMAGE_URI}:${GITHUB_SHA}" \
+            --region "$GCP_REGION" \
+            --project "$GCP_PROJECT_ID" \
             --platform managed \
             --allow-unauthenticated \
+            --port 8080 \
             --memory 512Mi \
             --cpu 1 \
             --timeout 3600 \
-            --service-account ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }} \
-            --update-env-vars NODE_ENV=production,LOG_LEVEL=info
+            --service-account "$CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT" \
+            --set-secrets "$secret_list" \
+            --update-env-vars "NODE_ENV=production,LOG_LEVEL=info" \
+            --quiet
 
-      - name: Get Cloud Run service URL
-        id: service-url
+      - name: Verify Cloud Run revision and HTTP health
+        id: verify
+        shell: bash
         run: |
-          SERVICE_URL=$(gcloud run services describe ${{ env.CLOUD_RUN_SERVICE }} \
-            --region ${{ env.GCP_REGION }} \
-            --format 'value(status.url)')
-          echo "url=$SERVICE_URL" >> $GITHUB_OUTPUT
-          echo "✅ Deployed to: $SERVICE_URL"
+          set -euo pipefail
+          SERVICE_JSON="$(mktemp)"
+          gcloud run services describe "$CLOUD_RUN_SERVICE" \
+            --region "$GCP_REGION" \
+            --project "$GCP_PROJECT_ID" \
+            --format=json > "$SERVICE_JSON"
 
-      - name: Deployment Summary
+          READY_STATUS="$(jq -r '[.status.conditions[]? | select(.type == "Ready") | .status] | first // "Unknown"' "$SERVICE_JSON")"
+          LATEST_CREATED="$(jq -r '.status.latestCreatedRevisionName // ""' "$SERVICE_JSON")"
+          LATEST_READY="$(jq -r '.status.latestReadyRevisionName // ""' "$SERVICE_JSON")"
+          SERVICE_URL="$(jq -r '.status.url // ""' "$SERVICE_JSON")"
+
+          if [[ "$READY_STATUS" != "True" || -z "$LATEST_CREATED" || "$LATEST_CREATED" != "$LATEST_READY" || -z "$SERVICE_URL" ]]; then
+            echo "Cloud Run revision is not Ready."
+            echo "Ready condition: $READY_STATUS"
+            echo "Latest created revision: ${LATEST_CREATED:-missing}"
+            echo "Latest ready revision: ${LATEST_READY:-missing}"
+            exit 1
+          fi
+
+          echo "Cloud Run revision is Ready: $LATEST_READY"
+          echo "Service URL: $SERVICE_URL"
+
+          HTTP_STATUS="$(curl --location --silent --show-error --output /dev/null \
+            --write-out '%{http_code}' --retry 12 --retry-delay 5 --retry-connrefused \
+            --connect-timeout 10 --max-time 30 "$SERVICE_URL")" || {
+              echo "HTTP health request failed. Review Cloud Run logs in Google Cloud Console."
+              exit 1
+            }
+
+          if [[ "$HTTP_STATUS" != "200" ]]; then
+            echo "Unexpected HTTP status from service URL: $HTTP_STATUS"
+            echo "Review Cloud Run logs in Google Cloud Console."
+            exit 1
+          fi
+
+          echo "http_status=$HTTP_STATUS" >> "$GITHUB_OUTPUT"
+          echo "service_url=$SERVICE_URL" >> "$GITHUB_OUTPUT"
+          echo "revision=$LATEST_READY" >> "$GITHUB_OUTPUT"
+
+      - name: Deployment summary
+        if: always()
+        shell: bash
         run: |
-          echo "## 🚀 Cloud Run Deployment Summary" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- **Service**: ${{ env.CLOUD_RUN_SERVICE }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Region**: ${{ env.GCP_REGION }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Image**: ${{ env.IMAGE_NAME }}:${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **URL**: ${{ steps.service-url.outputs.url }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Commit**: ${{ github.sha }}" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "## Cloud Run deployment"
+            echo ""
+            echo "- Project: ${GCP_PROJECT_ID}"
+            echo "- Region: ${GCP_REGION}"
+            echo "- Service: ${CLOUD_RUN_SERVICE}"
+            echo "- Image: ${GAR_REPOSITORY}/my-work-tracking:${GITHUB_SHA}"
+            if [[ "${{ steps.verify.outcome }}" == "success" ]]; then
+              echo "- Revision: ${{ steps.verify.outputs.revision }}"
+              echo "- URL: ${{ steps.verify.outputs.service_url }}"
+              echo "- HTTP: ${{ steps.verify.outputs.http_status }}"
+              echo "- Status: Ready"
+            else
+              echo "- Status: Verification not successful"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
