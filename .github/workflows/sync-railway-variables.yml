@@ -1,0 +1,116 @@
+name: Sync GitHub Variables to Railway
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_sync:
+        description: "Type SYNC to send configured GitHub values to Railway (no deploy)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    if: ${{ inputs.confirm_sync == 'SYNC' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_SERVICE_ID: "3a4ed464-4a25-4142-919f-6d6c02554c3a"
+      RAILWAY_ENVIRONMENT_ID: "6417d7d6-dd61-4147-a742-0d95f362e110"
+
+      # GitHub Secrets
+      GH_SECRET_SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+      GH_SECRET_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+      GH_SECRET_SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+      GH_SECRET_SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+      GH_SECRET_GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+      GH_SECRET_GOOGLE_SERVICE_ACCOUNT_EMAIL: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_EMAIL }}
+      GH_SECRET_GOOGLE_CLIENT_EMAIL: ${{ secrets.GOOGLE_CLIENT_EMAIL }}
+      GH_SECRET_GOOGLE_PRIVATE_KEY: ${{ secrets.GOOGLE_PRIVATE_KEY }}
+      GH_SECRET_AIRTABLE_API_KEY: ${{ secrets.AIRTABLE_API_KEY }}
+      GH_SECRET_AIRTABLE_BASE_ID: ${{ secrets.AIRTABLE_BASE_ID }}
+      GH_SECRET_AIRTABLE_TABLE_NAME: ${{ secrets.AIRTABLE_TABLE_NAME }}
+      GH_SECRET_VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+      GH_SECRET_VITE_LINE_LIFF_ID: ${{ secrets.VITE_LINE_LIFF_ID }}
+
+      # GitHub Actions Variables
+      GH_VAR_VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+      GH_VAR_VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+      GH_VAR_VITE_FIREBASE_APP_ID: ${{ vars.VITE_FIREBASE_APP_ID }}
+      GH_VAR_VITE_FIREBASE_AUTH_DOMAIN: ${{ vars.VITE_FIREBASE_AUTH_DOMAIN }}
+      GH_VAR_VITE_FIREBASE_MEASUREMENT_ID: ${{ vars.VITE_FIREBASE_MEASUREMENT_ID }}
+      GH_VAR_VITE_FIREBASE_MESSAGING_SENDER_ID: ${{ vars.VITE_FIREBASE_MESSAGING_SENDER_ID }}
+      GH_VAR_VITE_FIREBASE_PROJECT_ID: ${{ vars.VITE_FIREBASE_PROJECT_ID }}
+      GH_VAR_VITE_FIREBASE_STORAGE_BUCKET: ${{ vars.VITE_FIREBASE_STORAGE_BUCKET }}
+
+    steps:
+      - name: Validate required credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "${RAILWAY_TOKEN:-}" ]]; then
+            echo "::error::Missing GitHub Secret RAILWAY_TOKEN"
+            exit 1
+          fi
+          echo "Railway token is present."
+          echo "Target: My-Work-Tracking / production"
+
+      - name: Install Railway CLI
+        run: npm install --global @railway/cli
+
+      - name: Sync configured values without deploying
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          mappings=(
+            "SUPABASE_URL:GH_SECRET_SUPABASE_URL"
+            "SUPABASE_PUBLISHABLE_KEY:GH_SECRET_SUPABASE_PUBLISHABLE_KEY"
+            "SUPABASE_ANON_KEY:GH_SECRET_SUPABASE_ANON_KEY"
+            "SUPABASE_SERVICE_ROLE_KEY:GH_SECRET_SUPABASE_SERVICE_ROLE_KEY"
+            "GOOGLE_SERVICE_ACCOUNT_JSON:GH_SECRET_GOOGLE_SERVICE_ACCOUNT_JSON"
+            "GOOGLE_SERVICE_ACCOUNT_EMAIL:GH_SECRET_GOOGLE_SERVICE_ACCOUNT_EMAIL"
+            "GOOGLE_CLIENT_EMAIL:GH_SECRET_GOOGLE_CLIENT_EMAIL"
+            "GOOGLE_PRIVATE_KEY:GH_SECRET_GOOGLE_PRIVATE_KEY"
+            "AIRTABLE_API_KEY:GH_SECRET_AIRTABLE_API_KEY"
+            "AIRTABLE_BASE_ID:GH_SECRET_AIRTABLE_BASE_ID"
+            "AIRTABLE_TABLE_NAME:GH_SECRET_AIRTABLE_TABLE_NAME"
+            "VITE_SUPABASE_URL:GH_VAR_VITE_SUPABASE_URL"
+            "VITE_SUPABASE_PUBLISHABLE_KEY:GH_VAR_VITE_SUPABASE_PUBLISHABLE_KEY"
+            "VITE_FIREBASE_API_KEY:GH_SECRET_VITE_FIREBASE_API_KEY"
+            "VITE_FIREBASE_APP_ID:GH_VAR_VITE_FIREBASE_APP_ID"
+            "VITE_FIREBASE_AUTH_DOMAIN:GH_VAR_VITE_FIREBASE_AUTH_DOMAIN"
+            "VITE_FIREBASE_MEASUREMENT_ID:GH_VAR_VITE_FIREBASE_MEASUREMENT_ID"
+            "VITE_FIREBASE_MESSAGING_SENDER_ID:GH_VAR_VITE_FIREBASE_MESSAGING_SENDER_ID"
+            "VITE_FIREBASE_PROJECT_ID:GH_VAR_VITE_FIREBASE_PROJECT_ID"
+            "VITE_FIREBASE_STORAGE_BUCKET:GH_VAR_VITE_FIREBASE_STORAGE_BUCKET"
+            "VITE_LINE_LIFF_ID:GH_SECRET_VITE_LINE_LIFF_ID"
+          )
+
+          synced=0
+          skipped=0
+          for mapping in "${mappings[@]}"; do
+            target="${mapping%%:*}"
+            source="${mapping#*:}"
+            value="${!source:-}"
+
+            if [[ -z "$value" ]]; then
+              echo "Skipped $target (GitHub value is empty or not configured)"
+              ((skipped+=1))
+              continue
+            fi
+
+            printf '%s' "$value" | railway variable set "$target" --stdin \
+              --service "$RAILWAY_SERVICE_ID" \
+              --environment "$RAILWAY_ENVIRONMENT_ID" \
+              --skip-deploys
+
+            echo "Updated $target"
+            ((synced+=1))
+          done
+
+          echo "Sync complete. Updated: $synced; skipped: $skipped."
+          echo "No deployment was triggered. Review Railway's pending changes before applying them."
