@@ -26,7 +26,6 @@ import { getSheetsAuthPayload } from "@/lib/sheets-credentials";
 import { getGoogleAccessToken } from "@/lib/firebase";
 import {
   addDBBranch,
-  addDBWorkType,
   deleteDBWorkLog,
   fetchDBBranches,
   fetchDBBranchSettings,
@@ -39,10 +38,8 @@ import {
   saveDBWorkLog,
   saveDBWorkTypeList,
   syncDBWorkTypes,
-  softDeleteDBWorkType,
   updateDBAirtableStatus,
   updateDBBranch,
-  updateDBWorkType,
   type DBBranch,
   type BranchSettings,
   type DBOtType,
@@ -261,28 +258,28 @@ export function useWorkTracker(userId: string | null, isGuest = false) {
 
         // Branch settings are loaded by the active-branch effect below.
 
-        // 3. Load Work Types. Remote rows are authoritative. Only an empty
-        // account may be seeded from the linked sheet, then from local/default values.
+        // 3. Google Sheets Settings is the primary source for work types.
+        // Supabase remains a mirror/cache; a failed or empty sheet read never clears it.
         const remoteTypes = await fetchDBWorkTypes(authenticatedUserId);
         let mergedTypes = remoteTypes;
-        let importedCategories = 0;
-        if (remoteTypes.length === 0) {
-          let seedCategories: string[] = [];
-          if (sheetIdForImport) {
-            try {
-              const authPayload = getSheetsAuthPayload();
-              const sheetResult = await callServer(readCategoryList, {
-                data: { spreadsheetId: sheetIdForImport, ...authPayload },
-              });
-              seedCategories = sheetResult.categories;
-              importedCategories = seedCategories.length;
-            } catch (error) {
-              console.warn("Google Sheets category import warning:", error);
-            }
+        let sheetCategories: string[] = [];
+        if (sheetIdForImport) {
+          try {
+            const authPayload = getSheetsAuthPayload();
+            const sheetResult = await callServer(readCategoryList, {
+              data: { spreadsheetId: sheetIdForImport, ...authPayload },
+            });
+            sheetCategories = sheetResult.categories;
+          } catch (error) {
+            console.warn("Google Sheets category read failed; preserving existing work types:", error);
           }
+        }
+        if (sheetCategories.length > 0) {
+          mergedTypes = await saveDBWorkTypeList(authenticatedUserId, sheetCategories);
+        } else if (remoteTypes.length === 0) {
           const initialCategories = chooseInitialCategories({
             remote: [],
-            sheet: seedCategories,
+            sheet: [],
             local: localCategories,
             fallback: DEFAULT_CATEGORIES,
           });
@@ -295,8 +292,8 @@ export function useWorkTracker(userId: string | null, isGuest = false) {
             setCategories(activeNames);
             storage.setCategories(activeNames);
           }
-          if (importedCategories > 0) {
-            toast.success(`นำเข้าประเภทงานจาก Google Sheets แล้ว ${importedCategories} รายการ`);
+          if (sheetCategories.length > 0) {
+            toast.success(`โหลดประเภทงานจาก Google Sheets แล้ว ${sheetCategories.length} รายการ`);
           }
         }
 
@@ -506,31 +503,28 @@ export function useWorkTracker(userId: string | null, isGuest = false) {
     }
   }, [useSupabase, userId]);
 
-  // Work types CRUD
+  // Work types CRUD: write Google Sheets first, then mirror to Supabase.
   const saveCategories = useCallback(
     async (next: string[]) => {
       const normalized = [...new Set(next.map((name) => name.trim()).filter(Boolean))];
       if (normalized.length === 0) return;
 
-      setCategories(normalized);
-      storage.setCategories(normalized);
-
-      if (useSupabase && userId) {
-        const updated = await saveDBWorkTypeList(userId, normalized);
-        const activeNames = updated.filter((item) => item.is_active).map((item) => item.name);
-        setDbWorkTypes(updated);
-        setCategories(activeNames);
-        storage.setCategories(activeNames);
-      }
-
       if (spreadsheetId) {
         const authPayload = getSheetsAuthPayload();
-        void callServer(writeCategoryList, {
+        await callServer(writeCategoryList, {
           data: { spreadsheetId, categories: normalized, ...authPayload },
-        }).catch((error: unknown) => {
-          console.warn("Google Sheets category mirror warning:", error);
         });
       }
+
+      let activeNames = normalized;
+      if (useSupabase && userId) {
+        const updated = await saveDBWorkTypeList(userId, normalized);
+        setDbWorkTypes(updated);
+        activeNames = updated.filter((item) => item.is_active).map((item) => item.name);
+      }
+
+      setCategories(activeNames);
+      storage.setCategories(activeNames);
     },
     [spreadsheetId, useSupabase, userId],
   );
@@ -539,86 +533,45 @@ export function useWorkTracker(userId: string | null, isGuest = false) {
     async (name: string) => {
       const trimmed = name.trim();
       if (!trimmed) return;
-      if (!useSupabase || !userId) {
-        await saveCategories([...categories, trimmed]);
-        return;
-      }
-      const created = await addDBWorkType(userId, trimmed);
-      if (created) {
-        const updatedList = await fetchDBWorkTypes(userId);
-        setDbWorkTypes(updatedList);
-        const activeNames = updatedList.filter((w) => w.is_active).map((w) => w.name);
-        setCategories(activeNames);
-        storage.setCategories(activeNames);
-      }
+      await saveCategories([...categories, trimmed]);
     },
-    [categories, saveCategories, useSupabase, userId],
+    [categories, saveCategories],
   );
 
   const editWorkType = useCallback(
     async (id: string, name: string) => {
-      if (!useSupabase || !userId) {
-        const target = dbWorkTypes.find((item) => item.id === id);
-        if (target) {
-          await saveCategories(
-            categories.map((item) => (item === target.name ? name.trim() : item)),
-          );
-        }
-        return;
-      }
-      await updateDBWorkType(id, name);
-      const updatedList = await fetchDBWorkTypes(userId);
-      setDbWorkTypes(updatedList);
-      const activeNames = updatedList.filter((w) => w.is_active).map((w) => w.name);
-      setCategories(activeNames);
-      storage.setCategories(activeNames);
+      const target = dbWorkTypes.find((item) => item.id === id);
+      if (!target) return;
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      await saveCategories(categories.map((item) => (item === target.name ? trimmed : item)));
     },
-    [categories, dbWorkTypes, saveCategories, useSupabase, userId],
+    [categories, dbWorkTypes, saveCategories],
   );
 
   const toggleWorkType = useCallback(
     async (id: string) => {
-      const target = dbWorkTypes.find((w) => w.id === id);
+      const target = dbWorkTypes.find((item) => item.id === id);
       if (!target) return;
-      if (!useSupabase || !userId) {
-        const next = target.is_active
-          ? categories.filter((item) => item !== target.name)
-          : [...categories, target.name];
-        await saveCategories(next.length > 0 ? next : categories);
-        return;
-      }
-      if (target.is_active) {
-        await softDeleteDBWorkType(id);
-      } else {
-        await addDBWorkType(userId, target.name);
-      }
-      const updatedList = await fetchDBWorkTypes(userId);
-      setDbWorkTypes(updatedList);
-      const activeNames = updatedList.filter((w) => w.is_active).map((w) => w.name);
-      setCategories(activeNames);
-      storage.setCategories(activeNames);
+      const next = target.is_active
+        ? categories.filter((item) => item !== target.name)
+        : [...categories, target.name];
+      if (next.length > 0) await saveCategories(next);
     },
-    [categories, dbWorkTypes, saveCategories, useSupabase, userId],
+    [categories, dbWorkTypes, saveCategories],
   );
 
   const softDeleteWorkType = useCallback(
     async (id: string) => {
       const target = dbWorkTypes.find((item) => item.id === id);
       if (!target) return;
-      if (!useSupabase || !userId) {
-        const next = categories.filter((item) => item !== target.name);
-        await saveCategories(next.length > 0 ? next : categories);
-        return;
+      const next = categories.filter((item) => item !== target.name);
+      if (next.length > 0) {
+        await saveCategories(next);
+        toast.success("ปิดใช้งานประเภทงานแล้ว (Soft Delete)");
       }
-      await softDeleteDBWorkType(id);
-      const updatedList = await fetchDBWorkTypes(userId);
-      setDbWorkTypes(updatedList);
-      const activeNames = updatedList.filter((w) => w.is_active).map((w) => w.name);
-      setCategories(activeNames);
-      storage.setCategories(activeNames);
-      toast.success("ปิดใช้งานประเภทงานแล้ว (Soft Delete)");
     },
-    [categories, dbWorkTypes, saveCategories, useSupabase, userId],
+    [categories, dbWorkTypes, saveCategories],
   );
 
   const setSpreadsheetId = useCallback(
