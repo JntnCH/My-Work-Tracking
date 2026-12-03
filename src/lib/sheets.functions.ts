@@ -313,37 +313,18 @@ export function categoriesFromWorkLogRows(rows: unknown[][]): string[] {
 export const readCategoryList = createServerFn({ method: "POST" })
   .validator((input: unknown) => spreadsheetInputSchema.parse(input))
   .handler(async ({ data }) => {
-    let sheets: Awaited<ReturnType<typeof sheetsClient>>;
     try {
-      sheets = await sheetsClient(data);
-    } catch (error) {
-      console.warn("Google Sheets client unavailable for category import:", googleSheetsError(error));
-      return { categories: [] as string[] };
-    }
-
-    try {
+      const sheets = await sheetsClient(data);
       const settingsRes = await sheets.spreadsheets.values.get({
         spreadsheetId: data.spreadsheetId,
-        range: `${SETTINGS_TITLE}!A2:A200`,
+        range: `${SETTINGS_TITLE}!A2:A`,
       });
-      const settingsCategories = (settingsRes.data.values ?? [])
+      const categories = (settingsRes.data.values ?? [])
         .map((row: unknown[]) => String(row[0] ?? "").trim())
         .filter(Boolean);
-      if (settingsCategories.length > 0) return { categories: [...new Set(settingsCategories)] };
+      return { categories: [...new Set(categories)] };
     } catch (error) {
-      console.warn("Google Sheets Settings category read warning:", googleSheetsError(error));
-    }
-
-    try {
-      const logsRes = await sheets.spreadsheets.values.get({
-        spreadsheetId: data.spreadsheetId,
-        range: `${SHEET_TITLE}!A2:U`,
-        valueRenderOption: "UNFORMATTED_VALUE",
-      });
-      return { categories: categoriesFromWorkLogRows(logsRes.data.values ?? []) };
-    } catch (error) {
-      console.warn("Google Sheets WorkLogs category fallback warning:", googleSheetsError(error));
-      return { categories: [] as string[] };
+      throw new Error(googleSheetsError(error));
     }
   });
 
