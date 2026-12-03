@@ -22,6 +22,7 @@ export function PayrollPanel({ logs }: { logs: WorkLog[] }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [pendingPayrollId, setPendingPayrollId] = useState<string | null>(null);
 
   const completedLogs = useMemo(
     () => logs.filter((log) => log.checkOutTime && log.date >= startDate && log.date <= endDate),
@@ -68,7 +69,8 @@ export function PayrollPanel({ logs }: { logs: WorkLog[] }) {
     setError("");
     setSuccess("");
     try {
-      const payrollId = crypto.randomUUID();
+      const payrollId = pendingPayrollId || crypto.randomUUID();
+      setPendingPayrollId(payrollId);
       await confirmPayrollRun({
         data: {
           payrollId, startDate, endDate, grossPay, existingDeductions,
@@ -80,6 +82,7 @@ export function PayrollPanel({ logs }: { logs: WorkLog[] }) {
           })),
         },
       });
+      setPendingPayrollId(null);
       setSuccess(`บันทึกการหักชำระ ${money(debtTotal)} สำเร็จ`);
       await loadDebts();
     } catch (err) {
