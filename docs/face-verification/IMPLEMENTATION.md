@@ -64,7 +64,7 @@ Do not apply the migration to the live Supabase project or enable Check-in enfor
 
 ## Implemented in the current feature branch
 
-- `src/lib/face-verification.functions.ts` adds authenticated server functions to record explicit consent, return the caller's own enrollment status, and issue a two-minute single-use challenge bound to `enrollment`, `check_in`, or `check_out`.
+- `src/lib/face-verification.functions.ts` adds authenticated server functions to record explicit consent, return the caller's own enrollment status, and issue a two-minute challenge bound to `enrollment`, `check_in`, or `check_out`. Single-use/replay enforcement must be completed by the verification endpoint before this can be treated as secure liveness verification.
 - Challenge issuance checks the caller's own profile and blocks Check-in/Check-out unless the profile is active and consent remains valid.
 - The challenge sequence is randomized and contains blink, left-turn, and right-turn actions. This is only a challenge signal; it is not a PAD decision.
 - `src/integrations/supabase/types.ts` now includes the new biometric tables and work-log event references.
