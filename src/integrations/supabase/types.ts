@@ -84,6 +84,8 @@ type WorkLogRow = {
   airtable_synced_at: string | null;
   sync_status: "synced" | "failed" | "pending";
   synced_at: string | null;
+  check_in_face_event_id: string | null;
+  check_out_face_event_id: string | null;
   updated_at: string;
 };
 
@@ -109,6 +111,64 @@ type DashboardLayoutRow = {
   viewport: "mobile" | "desktop";
   layout: Json;
   updated_at: string;
+};
+
+
+type FaceProfileRow = {
+  user_id: string;
+  status: "not_enrolled" | "pending" | "active" | "suspended" | "revoked";
+  consent_version: string | null;
+  consented_at: string | null;
+  consent_revoked_at: string | null;
+  enrolled_at: string | null;
+  model_name: string | null;
+  model_version: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+type FaceTemplateRow = {
+  user_id: string;
+  ciphertext: string;
+  iv: string;
+  auth_tag: string;
+  algorithm: string;
+  model_name: string;
+  model_version: string;
+  embedding_dimension: number;
+  created_at: string;
+  updated_at: string;
+};
+
+type FaceChallengeRow = {
+  id: string;
+  user_id: string;
+  challenge_hash: string;
+  purpose: "enrollment" | "check_in" | "check_out";
+  challenge_sequence: Json;
+  issued_at: string;
+  expires_at: string;
+  consumed_at: string | null;
+  created_at: string;
+};
+
+type FaceVerificationEventRow = {
+  id: string;
+  user_id: string;
+  work_log_id: string | null;
+  purpose: "enrollment" | "check_in" | "check_out";
+  result: "approved" | "rejected" | "error";
+  rejection_reason: string | null;
+  similarity_score: number | null;
+  decision_threshold: number | null;
+  liveness_result: "passed" | "failed" | "not_run" | "error";
+  challenge_id: string | null;
+  model_name: string | null;
+  model_version: string | null;
+  evidence_path: string | null;
+  gps: Json | null;
+  captured_at: string;
+  created_at: string;
 };
 
 export type Database = {
@@ -152,6 +212,26 @@ export type Database = {
         DashboardLayoutRow,
         Partial<DashboardLayoutRow> & Pick<DashboardLayoutRow, "user_id" | "viewport">,
         Partial<DashboardLayoutRow>
+      >;
+      face_profiles: TableDefinition<
+        FaceProfileRow,
+        Partial<FaceProfileRow> & Pick<FaceProfileRow, "user_id">,
+        Partial<FaceProfileRow>
+      >;
+      face_templates: TableDefinition<
+        FaceTemplateRow,
+        Partial<FaceTemplateRow> & Pick<FaceTemplateRow, "user_id" | "ciphertext" | "iv" | "auth_tag" | "model_name" | "model_version" | "embedding_dimension">,
+        Partial<FaceTemplateRow>
+      >;
+      face_challenges: TableDefinition<
+        FaceChallengeRow,
+        Partial<FaceChallengeRow> & Pick<FaceChallengeRow, "user_id" | "challenge_hash" | "purpose" | "challenge_sequence" | "expires_at">,
+        Partial<FaceChallengeRow>
+      >;
+      face_verification_events: TableDefinition<
+        FaceVerificationEventRow,
+        Partial<FaceVerificationEventRow> & Pick<FaceVerificationEventRow, "user_id" | "purpose" | "result" | "liveness_result" | "captured_at">,
+        Partial<FaceVerificationEventRow>
       >;
     };
     Views: Record<string, never>;
